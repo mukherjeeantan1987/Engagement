@@ -1,0 +1,182 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Elements - Organizer Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 22px; min-height: 100vh;
+      background: #101827; color: white;
+      font-family: Arial, sans-serif;
+    }
+    .container { max-width: 750px; margin: auto; }
+    h1 { letter-spacing: 2px; }
+    .muted { color: #aebbd0; }
+    .panel {
+      background: #1b273a; padding: 20px;
+      border: 1px solid #34435a; border-radius: 14px;
+      margin: 18px 0;
+    }
+    input {
+      width: 100%; padding: 13px; margin: 8px 0;
+      border-radius: 8px; border: 1px solid #52627a;
+      background: #101827; color: white;
+    }
+    button {
+      padding: 13px 18px; border: 0; border-radius: 8px;
+      background: #55d6a3; color: #10231d;
+      font-weight: bold; cursor: pointer;
+    }
+    button.secondary { background: #34435a; color: white; }
+    .grid {
+      display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .team {
+      background: #25344a; border-radius: 12px;
+      padding: 17px;
+    }
+    .team h3 { margin: 0 0 10px; }
+    .count { font-size: 30px; font-weight: bold; color: #55d6a3; }
+    .bar { height: 8px; background: #101827; border-radius: 8px; margin-top: 12px; }
+    .fill { height: 8px; background: #55d6a3; border-radius: 8px; }
+    #dashboard, #logout { display: none; }
+    #qr { background: white; display: inline-block; padding: 12px; margin: 12px 0; }
+    .error { color: #ff9b9b; }
+    @media(max-width: 450px) { .grid { grid-template-columns: 1fr 1fr; } }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>ELEMENTS | ORGANIZER</h1>
+    <p class="muted">Live anonymous team allocation dashboard</p>
+
+    <section class="panel" id="login">
+      <h2>Organizer Login</h2>
+      <input id="email" type="email" placeholder="Organizer email">
+      <input id="password" type="password" placeholder="Password">
+      <button onclick="login()">LOGIN</button>
+      <p id="loginError" class="error"></p>
+    </section>
+
+    <section id="dashboard">
+      <div class="panel">
+        <h2>Allocation Overview</h2>
+        <div class="count" id="total">0 / 90</div>
+        <p class="muted">Participants allocated</p>
+        <div class="bar"><div class="fill" id="totalBar"></div></div>
+        <p id="remaining" class="muted"></p>
+      </div>
+
+      <div class="grid" id="teams"></div>
+
+      <div class="panel">
+        <h2>Participant QR Code</h2>
+        <p class="muted">Scan this QR code to open the allocation page.</p>
+        <div id="qr"></div>
+        <p><a id="participantLink" style="color:#55d6a3" target="_blank"></a></p>
+      </div>
+
+      <div class="panel">
+        <p class="muted">Dashboard refreshes automatically every 5 seconds.</p>
+        <button class="secondary" onclick="refresh()">REFRESH NOW</button>
+        <button class="secondary" onclick="logout()">LOG OUT</button>
+        <p id="dashboardError" class="error"></p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const client = window.supabase.createClient(
+      window.APP_CONFIG.SUPABASE_URL,
+      window.APP_CONFIG.SUPABASE_ANON_KEY
+    );
+
+    const names = ["AQUA", "FIRE", "EARTH", "AIR", "SPACE", "SHADOW"];
+    let timer;
+
+    async function login() {
+      document.getElementById("loginError").textContent = "";
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error) {
+        document.getElementById("loginError").textContent = error.message;
+        return;
+      }
+      await openDashboard();
+    }
+
+    async function openDashboard() {
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) return;
+
+      document.getElementById("login").style.display = "none";
+      document.getElementById("dashboard").style.display = "block";
+      document.getElementById("logout").style.display = "inline-block";
+
+      const participantUrl = new URL("index.html", window.location.href).href;
+      document.getElementById("participantLink").href = participantUrl;
+      document.getElementById("participantLink").textContent = participantUrl;
+      document.getElementById("qr").innerHTML = "";
+      new QRCode(document.getElementById("qr"), {
+        text: participantUrl, width: 190, height: 190
+      });
+
+      await refresh();
+      clearInterval(timer);
+      timer = setInterval(refresh, 5000);
+    }
+
+    async function refresh() {
+      const { data, error } = await client.rpc("get_allocation_dashboard");
+      if (error) {
+        document.getElementById("dashboardError").textContent = error.message;
+        return;
+      }
+
+      const counts = {};
+      data.forEach(row => counts[row.team] = Number(row.allocated));
+
+      const total = names.reduce((sum, name) => sum + (counts[name] || 0), 0);
+      document.getElementById("total").textContent = total + " / 90";
+      document.getElementById("totalBar").style.width = (total / 90 * 100) + "%";
+      document.getElementById("remaining").textContent =
+        (90 - total) + " seats remaining";
+
+      document.getElementById("teams").innerHTML = names.map(name => {
+        const count = counts[name] || 0;
+        return `<div class="team">
+          <h3>${name}</h3>
+          <div class="count">${count} / 15</div>
+          <div class="bar"><div class="fill" style="width:${count / 15 * 100}%"></div></div>
+          <p class="muted">${15 - count} seats remaining</p>
+        </div>`;
+      }).join("");
+      document.getElementById("dashboardError").textContent = "";
+    }
+
+    async function logout() {
+      clearInterval(timer);
+      await client.auth.signOut();
+      document.getElementById("dashboard").style.display = "none";
+      document.getElementById("login").style.display = "block";
+    }
+
+    client.auth.onAuthStateChange((_event, session) => {
+      if (session) openDashboard();
+    });
+
+    client.auth.getSession().then(({ data }) => {
+      if (data.session) openDashboard();
+    });
+  </script>
+</body>
+</html>
