@@ -1,0 +1,138 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Elements Team Allocation</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 24px;
+      background: #101827; color: white;
+      font-family: Arial, sans-serif;
+      display: flex; justify-content: center; align-items: center;
+    }
+    .container { width: 100%; max-width: 440px; text-align: center; }
+    h1 { font-size: 32px; letter-spacing: 4px; margin-bottom: 8px; }
+    .sub { color: #b9c3d2; margin-bottom: 28px; }
+    .elements {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 12px; margin-bottom: 26px;
+    }
+    .element {
+      border: 1px solid #43516a; border-radius: 14px;
+      padding: 17px 8px; background: #1b273a;
+      font-size: 17px; font-weight: bold;
+    }
+    .element span { display: block; font-size: 27px; margin-bottom: 8px; }
+    button {
+      width: 100%; padding: 17px; border: 0; border-radius: 12px;
+      background: #55d6a3; color: #10231d;
+      font-size: 17px; font-weight: bold; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: wait; }
+    #result {
+      display: none; margin-top: 24px; padding: 24px;
+      background: #1b273a; border: 1px solid #55d6a3; border-radius: 16px;
+    }
+    #team { font-size: 32px; font-weight: bold; color: #55d6a3; margin: 12px 0; }
+    #message { color: #c6d0df; line-height: 1.5; }
+    .error { color: #ff9b9b; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>THE ELEMENTS</h1>
+    <p class="sub">One scan. One element. One team.</p>
+
+    <section class="elements">
+      <div class="element"><span>💧</span>AQUA</div>
+      <div class="element"><span>🔥</span>FIRE</div>
+      <div class="element"><span>🌍</span>EARTH</div>
+      <div class="element"><span>🌬️</span>AIR</div>
+      <div class="element"><span>✨</span>SPACE</div>
+      <div class="element"><span>🌑</span>SHADOW</div>
+    </section>
+
+    <button id="reveal" onclick="allocate()">REVEAL MY ELEMENT</button>
+    <p id="error" class="error"></p>
+
+    <section id="result">
+      <p>YOUR ELEMENT IS</p>
+      <div id="team"></div>
+      <h2 id="table"></h2>
+      <p id="message">Please proceed to your designated team seating area.</p>
+    </section>
+  </main>
+
+  <script>
+    const teams = {
+      AQUA: { table: 1, emoji: "💧" },
+      FIRE: { table: 2, emoji: "🔥" },
+      EARTH: { table: 3, emoji: "🌍" },
+      AIR: { table: 4, emoji: "🌬️" },
+      SPACE: { table: 5, emoji: "✨" },
+      SHADOW: { table: 6, emoji: "🌑" }
+    };
+
+    const button = document.getElementById("reveal");
+    const result = document.getElementById("result");
+
+    function showTeam(team) {
+      const item = teams[team];
+      if (!item) return;
+      document.getElementById("team").textContent = item.emoji + " " + team;
+      document.getElementById("table").textContent = "TABLE " + item.table;
+      result.style.display = "block";
+      button.style.display = "none";
+      document.getElementById("error").textContent = "";
+    }
+
+    const saved = localStorage.getItem("elements_team_result_v2");
+    if (saved && teams[saved]) showTeam(saved);
+
+    async function allocate() {
+      if (localStorage.getItem("elements_phone_used_v2")) {
+        document.getElementById("error").textContent =
+          "An allocation has already been made in this browser.";
+        return;
+      }
+
+      if (!window.APP_CONFIG ||
+          window.APP_CONFIG.SUPABASE_URL.includes("YOUR-") ||
+          window.APP_CONFIG.SUPABASE_ANON_KEY.includes("YOUR-")) {
+        document.getElementById("error").textContent =
+          "The app configuration is incomplete. Please contact the organizer.";
+        return;
+      }
+
+      button.disabled = true;
+      button.textContent = "ALLOCATING...";
+      document.getElementById("error").textContent = "";
+
+      try {
+        const client = window.supabase.createClient(
+          window.APP_CONFIG.SUPABASE_URL,
+          window.APP_CONFIG.SUPABASE_ANON_KEY
+        );
+
+        const { data, error } = await client.rpc("allocate_team");
+        if (error) throw error;
+
+        const team = data.team;
+        localStorage.setItem("elements_team_result_v2", team);
+        localStorage.setItem("elements_phone_used_v2", "true");
+        showTeam(team);
+      } catch (err) {
+        document.getElementById("error").textContent =
+          "Allocation failed: " + err.message + ". Please contact the organizer.";
+        button.disabled = false;
+        button.textContent = "TRY AGAIN";
+      }
+    }
+  </script>
+</body>
+</html>
